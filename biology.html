@@ -1,0 +1,1374 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Final Project A：生物模擬（生產者與消費者）</title>
+  <style>
+    :root {
+      --bg-main: #0b0f19;
+      --bg-panel: #111827;
+      --bg-card: #1f2937;
+      --border: #374151;
+      --text-main: #f3f4f6;
+      --text-muted: #9ca3af;
+      --col-empty: #334155;
+      --col-prod: #22c55e;
+      --col-prod-ready: #a3e635;
+      --col-cons: #facc15;
+      --col-cons-old: #fb923c;
+      --col-cons-mega: #e879f9;
+      --col-skill2: #38bdf8;
+      --col-danger: #f87171;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", "Microsoft JhengHei", sans-serif;
+      background-color: var(--bg-main);
+      color: var(--text-main);
+      line-height: 1.5;
+      min-height: 100vh;
+      padding: 16px;
+    }
+
+    .settlement-overlay { position: fixed; inset: 0; z-index: 1000; display: none; align-items: center; justify-content: center; padding: 20px; background: rgba(2, 6, 23, .82); backdrop-filter: blur(5px); }
+    .settlement-overlay.show { display: flex; }
+    .settlement-card { width: min(460px, 100%); padding: 28px; border: 1px solid var(--border); border-radius: 18px; background: var(--bg-panel); text-align: center; box-shadow: 0 24px 80px rgba(0,0,0,.45); }
+    .settlement-card h2 { font-size: 1.8rem; margin-bottom: 8px; }
+    .settlement-card p { color: var(--text-muted); margin: 7px 0; }
+    .settlement-card button { margin-top: 18px; }
+    .batch-result { margin-top: 10px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; color: var(--text-muted); font-size: .9rem; white-space: pre-line; }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+
+    .container {
+      max-width: 1360px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 20px;
+    }
+
+    header h1 {
+      font-size: 1.25rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+    }
+
+    header p {
+      font-size: 0.85rem;
+      color: var(--text-muted);
+    }
+
+    .status-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.82rem;
+      font-weight: 600;
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+    }
+
+    .status-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--col-prod);
+    }
+
+    .status-dot.paused {
+      background: var(--col-cons);
+    }
+
+    .layout {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) 360px;
+      gap: 16px;
+      align-items: start;
+    }
+
+    @media (max-width: 1060px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+    }
+
+    .panel {
+      background: var(--bg-panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+    }
+
+    .terminal-wrap {
+      background: #030712;
+      border: 1px solid #1e293b;
+      border-radius: 10px;
+      padding: 12px;
+      overflow-x: auto;
+    }
+
+    #gridDisplay {
+      font-size: clamp(10px, 1.08vw, 14px);
+      line-height: 1.22;
+      letter-spacing: 0.08em;
+      white-space: pre;
+      user-select: none;
+      margin: 0;
+    }
+
+    .c-empty { color: var(--col-empty); }
+    .c-prod { color: var(--col-prod); font-weight: 700; }
+    .c-prod-ready { color: var(--col-prod-ready); font-weight: 700; }
+    .c-cons { color: var(--col-cons); font-weight: 700; }
+    .c-cons-old { color: var(--col-cons-old); font-weight: 700; }
+    .c-cons-mega { color: var(--col-cons-mega); font-weight: 700; }
+    .c-cons-elite { color: #f97316; font-weight: 900; text-shadow: 0 0 5px rgba(249,115,22,.55); }
+
+    .controls-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-top: 12px;
+      align-items: center;
+    }
+
+    button {
+      background: var(--bg-card);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 14px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.08s ease;
+    }
+
+    button:hover {
+      background: #374151;
+    }
+
+    button:active {
+      transform: scale(0.97);
+    }
+
+    button.primary {
+      background: #16a34a;
+      border-color: #22c55e;
+      color: #fff;
+    }
+
+    button.primary:hover {
+      background: #15803d;
+    }
+
+    button.secondary {
+      background: #2563eb;
+      border-color: #3b82f6;
+      color: #fff;
+    }
+
+    button.secondary:hover {
+      background: #1d4ed8;
+    }
+
+    .init-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 12px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .field label {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+    }
+
+    .field input[type="number"] {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      color: var(--text-main);
+      border-radius: 8px;
+      padding: 7px 10px;
+      font-size: 0.9rem;
+      width: 100%;
+    }
+
+    .slider-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 8px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .slider-row input[type="range"] {
+      flex: 1;
+      accent-color: var(--col-prod);
+    }
+
+    .alert-box {
+      display: none;
+      margin-top: 10px;
+      padding: 8px 12px;
+      border-radius: 8px;
+      background: rgba(248, 113, 113, 0.14);
+      border: 1px solid var(--col-danger);
+      color: var(--col-danger);
+      font-size: 0.82rem;
+    }
+
+    .alert-box.show {
+      display: block;
+    }
+
+    .stats-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-top: 14px;
+    }
+
+    .stat-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+    }
+
+    .stat-card.full {
+      grid-column: 1 / -1;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .stat-label {
+      font-size: 0.75rem;
+      color: var(--text-muted);
+    }
+
+    .stat-value {
+      font-size: 1.35rem;
+      font-weight: 700;
+      margin-top: 2px;
+    }
+
+    .chart-box {
+      margin-top: 14px;
+      background: #030712;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+    }
+
+    .chart-title {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+    }
+
+    #popChart {
+      width: 100%;
+      height: 150px;
+      display: block;
+    }
+
+    .legend {
+      margin-top: 14px;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px 10px;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .legend-sym {
+      display: inline-block;
+      width: 18px;
+      text-align: center;
+      background: #030712;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font-weight: 700;
+    }
+
+    .skill-note {
+      margin-top: 12px;
+      padding: 10px 12px;
+      background: rgba(232, 121, 249, 0.08);
+      border: 1px solid rgba(232, 121, 249, 0.35);
+      border-radius: 10px;
+      font-size: 0.78rem;
+      color: #e5e7eb;
+      line-height: 1.55;
+    }
+
+    .berserk-banner {
+      display: none;
+      margin-bottom: 10px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: rgba(239, 68, 68, 0.16);
+      border: 1px solid #ef4444;
+      color: #fca5a5;
+      font-size: 0.85rem;
+      font-weight: 700;
+      text-align: center;
+      letter-spacing: 0.04em;
+    }
+
+    .berserk-banner.active {
+      display: block;
+    }
+
+    .infection-banner {
+      display: none;
+      margin-bottom: 10px;
+      padding: 8px 14px;
+      border-radius: 8px;
+      background: rgba(163, 230, 53, 0.14);
+      border: 1px solid #a3e635;
+      color: #d9f99d;
+      font-size: 0.85rem;
+      font-weight: 700;
+      text-align: center;
+      letter-spacing: 0.04em;
+    }
+
+    .infection-banner.active {
+      display: block;
+    }
+
+    .stat-card.berserk-active {
+      border-color: #ef4444;
+      background: rgba(239, 68, 68, 0.14);
+    }
+
+    .stat-card.berserk-ended {
+      border-color: #4b5563;
+    }
+
+    .stat-card.infection-triggered {
+      border-color: #a3e635;
+      background: rgba(163, 230, 53, 0.1);
+    }
+
+    .section-title {
+      font-size: 0.9rem;
+      font-weight: 700;
+      margin-bottom: 10px;
+      color: var(--text-main);
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div>
+        <h1>Final Project A：生物模擬（生產者與消費者）</h1>
+        <p>24 × 80 終端機模擬｜批次更新（先處理生產者，再處理消費者）｜雙技能 2 選 1</p>
+      </div>
+      <div class="status-badge">
+        <span id="statusDot" class="status-dot paused"></span>
+        <span id="statusText">已暫停</span>
+      </div>
+    </header>
+
+    <div class="layout">
+      <!-- 左側：模擬終端機與快捷控制 -->
+      <section class="panel">
+        <div id="berserkBanner" class="berserk-banner">狂暴模式啟動中！消費者每 tick 移動步數提升至 3 步</div>
+        <div id="infectionBanner" class="infection-banner"></div>
+        <div class="terminal-wrap">
+          <pre id="gridDisplay" class="mono"></pre>
+        </div>
+
+        <div class="controls-bar">
+          <button id="btnToggle" class="primary">開始 / 暫停 (P)</button>
+          <button id="btnStep">單步執行 (+1)</button>
+          <button id="btnReset" class="secondary">重置模擬</button>
+          <button id="btnAddProd">+1 生產者 (A)</button>
+          <button id="btnAddCons">+1 消費者 (C)</button>
+        </div>
+
+        <div class="slider-row">
+          <label for="speedSlider">更新間隔：</label>
+          <input id="speedSlider" type="range" min="50" max="800" step="10" value="200" />
+          <span id="speedValue" class="mono">200 ms</span>
+        </div>
+
+        <div class="controls-bar" style="margin-top:10px;">
+          <button id="btnBatchTest">測試勝率（100 場）</button>
+        </div>
+        <div id="batchResult" class="batch-result">尚未進行勝率測試。</div>
+        <div id="alertBox" class="alert-box"></div>
+
+        <div class="legend">
+          <div class="legend-item"><span class="legend-sym mono c-empty">.</span> 空格</div>
+          <div class="legend-item"><span class="legend-sym mono c-prod">*</span> 生產者（一般）</div>
+          <div class="legend-item"><span class="legend-sym mono c-prod-ready">+</span> 生產者（即將繁殖）</div>
+          <div class="legend-item"><span class="legend-sym mono c-cons">C</span> 消費者（一般）</div>
+          <div class="legend-item"><span class="legend-sym mono c-cons-old">W</span> 消費者（存活 ≥ 6）</div>
+          <div class="legend-item"><span class="legend-sym mono c-cons-mega">M</span> 消費者（殺敵 ≥ 5）</div>
+          <div class="legend-item"><span class="legend-sym mono c-cons-elite">E</span> 菁英消費者（每第 10 隻生成，初始 HP 7）</div>
+        </div>
+      </section>
+
+      <!-- 右側：參數設定、統計數據、折線圖 -->
+      <aside class="panel">
+        <div class="section-title">初始數量設定（生產者上限 1920｜總上限 1920）</div>
+        <div class="init-row">
+          <div class="field">
+            <label for="inputProd">初始生產者</label>
+            <input id="inputProd" type="number" min="0" max="1920" value="600" />
+          </div>
+          <div class="field">
+            <label for="inputCons">初始消費者</label>
+            <input id="inputCons" type="number" min="0" max="1920" value="40" />
+          </div>
+        </div>
+
+        <div class="stats-grid">
+          <div class="stat-card full">
+            <span class="stat-label">目前時間單位 (Tick)</span>
+            <span id="statTick" class="stat-value mono">0</span>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label" style="color: var(--col-prod);">生產者數量 (* / +)</div>
+            <div id="statProd" class="stat-value mono" style="color: var(--col-prod);">0</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label" style="color: var(--col-cons);">消費者數量 (C / W / M)</div>
+            <div id="statCons" class="stat-value mono" style="color: var(--col-cons);">0</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label" style="color: var(--col-cons-mega);">技能 1（連鎖吞併）觸發</div>
+            <div id="statSkill1" class="stat-value mono" style="color: var(--col-cons-mega);">0</div>
+          </div>
+          <div class="stat-card">
+            <div class="stat-label" style="color: var(--col-cons-old);">額外吞併隻數</div>
+            <div id="statExtraEaten" class="stat-value mono" style="color: var(--col-cons-old);">0</div>
+          </div>
+          <div class="stat-card full">
+            <span class="stat-label" style="color: var(--col-skill2);">技能 2（範圍瞬移）觸發</span>
+            <span id="statSkill2" class="stat-value mono" style="color: var(--col-skill2);">0</span>
+          </div>
+          <div id="infectionCard" class="stat-card full">
+            <span class="stat-label" style="color: var(--col-prod-ready);">生產者感染技能狀態</span>
+            <span id="statInfections" class="stat-value mono" style="font-size: 1rem; color: var(--text-muted);">未觸發</span>
+          </div>
+          <div id="berserkCard" class="stat-card full">
+            <span class="stat-label" style="color: var(--col-danger);">狂暴模式狀態</span>
+            <span id="statBerserk" class="stat-value mono" style="font-size: 1rem; color: var(--text-muted);">未觸發</span>
+          </div>
+          <div id="deathStruggleCard" class="stat-card full">
+            <span class="stat-label" style="color: var(--col-cons-mega);">死亡掙扎狀態</span>
+            <span id="statDeathStruggle" class="stat-value mono" style="font-size: 1rem; color: var(--text-muted);">未觸發</span>
+          </div>
+        </div>
+
+        <div class="chart-box">
+          <div class="chart-title">
+            <span>族群消長折線圖</span>
+            <span><span style="color: var(--col-prod);">● 生產者</span>　<span style="color: var(--col-cons);">● 消費者</span></span>
+          </div>
+          <canvas id="popChart"></canvas>
+        </div>
+
+        <div class="skill-note">
+          <strong style="color: var(--col-cons-mega);">消費者生命值：</strong>一般消費者生成時，初始 HP 在基礎 3 點上隨機增加 0 或 1 點（因此初始為 3～4 HP）；每第 10 隻生成的消費者為菁英，初始 HP 固定 7 點。所有消費者生命值上限為 8。<br />
+          <br />
+          <strong style="color: var(--col-cons-mega);">雙技能 2 選 1 機制：</strong><br />
+          消費者每累計殺死 <span class="mono">5</span> 隻生產者（<span class="mono">killCount &gt; 0 &amp;&amp; killCount % 5 === 0</span>），各 <strong>50% 機率</strong>隨機觸發其一：<br />
+          1. <strong>連鎖吞併</strong>：從目標位置開始，持續吞併相鄰生產者，直到周圍沒有可吞併目標；每額外吞併 1 隻恢復 1 點生命值。<br />
+          2. <strong>範圍瞬移</strong>：瞬移至目前位置 6 格內（<span class="mono">max(|dy|, |dx|) ≤ 6</span>，且在 24×80 邊界內）的隨機空格。<br />
+          <br />
+          <strong style="color: var(--col-prod-ready);">生產者感染技能：</strong>生產者首次低於 <span class="mono">10</span> 隻時，一次性隨機感染 <span class="mono">10%</span> 消費者轉化為生產者（無條件進位，至少 1 隻）。<br />
+          <br />
+          <strong style="color: var(--col-danger);">狂暴模式：</strong>消費者第一次低於 15 隻時觸發，增加移動步數至 3 步，持續 10 tick（僅一次）。<br />
+          <br />
+          <strong style="color: var(--col-cons-mega);">死亡掙扎：</strong>只要消費者數量低於 10 隻就立即觸發，觸發次數無上限（不設觸發間隔）；觸發時所有存活消費者同時隨機跳躍至地圖空格，一般消費者每個落點周圍一般消費者搜尋 5×5、菁英消費者搜尋 9×9 範圍；每次死亡掙扎觸發時，全體消費者合計最多吞併 3 隻生產者，每吞併 1 隻恢復 1 點 HP，並在被吞併者的位置必定複製一隻消費者（100% 機率）。
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <div id="settlementOverlay" class="settlement-overlay" role="dialog" aria-modal="true" aria-labelledby="settlementTitle">
+    <div class="settlement-card">
+      <h2 id="settlementTitle">模擬結束</h2>
+      <p id="settlementWinner"></p>
+      <p id="settlementStats"></p>
+      <button id="btnSettlementReset" class="primary">重新開始</button>
+    </div>
+  </div>
+
+  <script>
+    document.addEventListener("DOMContentLoaded", () => {
+      // ===== 常數設定 =====
+      const HEIGHT = 24;
+      const WIDTH = 80;
+      const MAX_CELLS = HEIGHT * WIDTH;
+      const MAX_PRODUCERS = MAX_CELLS; // 生產者最多可占滿 1920 格；與消費者共用地圖容量
+      const CONSUMER_START_HP = 3;
+      const CONSUMER_MAX_HP = 8;
+      const ELITE_CONSUMER_INTERVAL = 10;
+      const ELITE_CONSUMER_START_HP = 7;
+      const REPRODUCE_TICKS = 3; // 經過 3 單位時間（第 4 單位時間）繁殖
+      const STARVE_TICKS = 3;    // 經過 3 單位時間（第 4 單位時間）未進食死亡
+      const TELEPORT_RADIUS = 6; // 技能 2 瞬移半徑（Chebyshev 距離 max(|dy|, |dx|) <= 6）
+      const MAX_HISTORY = 120;
+
+      // 8 鄰居方向（0~7：順時針自正上方開始）
+      const DY = [-1, -1, 0, 1, 1, 1, 0, -1];
+      const DX = [0, 1, 1, 1, 0, -1, -1, -1];
+
+      const SPECIES_PRODUCER = 0;
+      const SPECIES_CONSUMER = 1;
+
+      // ===== DOM 參照 =====
+      const elGrid = document.getElementById("gridDisplay");
+      const elInputProd = document.getElementById("inputProd");
+      const elInputCons = document.getElementById("inputCons");
+      const elBtnToggle = document.getElementById("btnToggle");
+      const elBtnStep = document.getElementById("btnStep");
+      const elBtnReset = document.getElementById("btnReset");
+      const elBtnAddProd = document.getElementById("btnAddProd");
+      const elBtnAddCons = document.getElementById("btnAddCons");
+      const elBtnBatchTest = document.getElementById("btnBatchTest");
+      const elBatchResult = document.getElementById("batchResult");
+      const elSettlementOverlay = document.getElementById("settlementOverlay");
+      const elSettlementWinner = document.getElementById("settlementWinner");
+      const elSettlementStats = document.getElementById("settlementStats");
+      const elBtnSettlementReset = document.getElementById("btnSettlementReset");
+      const elSpeedSlider = document.getElementById("speedSlider");
+      const elSpeedValue = document.getElementById("speedValue");
+      const elAlertBox = document.getElementById("alertBox");
+      const elStatusDot = document.getElementById("statusDot");
+      const elStatusText = document.getElementById("statusText");
+
+      const elStatTick = document.getElementById("statTick");
+      const elStatProd = document.getElementById("statProd");
+      const elStatCons = document.getElementById("statCons");
+      const elStatSkill1 = document.getElementById("statSkill1");
+      const elStatExtraEaten = document.getElementById("statExtraEaten");
+      const elStatSkill2 = document.getElementById("statSkill2");
+      const elInfectionBanner = document.getElementById("infectionBanner");
+      const elInfectionCard = document.getElementById("infectionCard");
+      const elStatInfections = document.getElementById("statInfections");
+      const elBerserkBanner = document.getElementById("berserkBanner");
+      const elBerserkCard = document.getElementById("berserkCard");
+      const elStatBerserk = document.getElementById("statBerserk");
+      const elDeathStruggleCard = document.getElementById("deathStruggleCard");
+      const elStatDeathStruggle = document.getElementById("statDeathStruggle");
+      const elChart = document.getElementById("popChart");
+      const ctx = elChart.getContext("2d");
+
+      // ===== 模擬狀態 =====
+      let grid = [];
+      let organisms = [];
+      let consumerSpawnCount = 0;
+      let tick = 0;
+      let skill1Count = 0;
+      let extraEatenCount = 0;
+      let skill2Count = 0;
+      let infectionTriggered = false;
+      let totalInfected = 0;
+      let berserkTriggered = false;
+      let berserkTicksLeft = 0;
+      let deathStruggleTriggered = false;
+      let deathStruggleCount = 0;
+      let deathStruggleLastTick = -Infinity;
+      let deathStruggleEaten = 0;
+      let deathStruggleCloned = 0;
+      let gameOver = false;
+      let winner = null;
+      let batchTesting = false;
+      let history = [];
+      let isRunning = false;
+      let timerId = null;
+      let stepIntervalMs = Number(elSpeedSlider.value) || 200;
+
+      // ===== 工具函式 =====
+      function showAlert(msg) {
+        if (!msg) {
+          elAlertBox.textContent = "";
+          elAlertBox.classList.remove("show");
+          return;
+        }
+        elAlertBox.textContent = msg;
+        elAlertBox.classList.add("show");
+      }
+
+      function inBounds(y, x) {
+        return y >= 0 && y < HEIGHT && x >= 0 && x < WIDTH;
+      }
+
+      function clearGrid() {
+        grid = Array.from({ length: HEIGHT }, () => new Array(WIDTH).fill(-1));
+      }
+
+      function createOrganism(species, y, x, moved = true) {
+        const idx = organisms.length;
+        const isElite = species === SPECIES_CONSUMER && (++consumerSpawnCount % ELITE_CONSUMER_INTERVAL === 0);
+        organisms.push({
+          species,
+          y,
+          x,
+          timer: 0,     // 生產者：繁殖計時；消費者：飢餓計時
+          age: 0,
+          killCount: 0, // 消費者累計擊殺數
+          isElite,
+          hp: species === SPECIES_CONSUMER ? (isElite ? ELITE_CONSUMER_START_HP : CONSUMER_START_HP + Math.floor(Math.random() * 2)) : 0,
+          alive: true,
+          moved
+        });
+        grid[y][x] = idx;
+      }
+
+      function getEmptyNeighbors(y, x) {
+        const spots = [];
+        for (let dir = 0; dir < 8; dir++) {
+          const ny = y + DY[dir];
+          const nx = x + DX[dir];
+          if (inBounds(ny, nx) && grid[ny][nx] === -1) {
+            spots.push([ny, nx]);
+          }
+        }
+        return spots;
+      }
+
+      function getProducerNeighbors(y, x) {
+        const targets = [];
+        for (let dir = 0; dir < 8; dir++) {
+          const ny = y + DY[dir];
+          const nx = x + DX[dir];
+          if (!inBounds(ny, nx)) continue;
+          const occ = grid[ny][nx];
+          if (occ !== -1 && organisms[occ].alive && organisms[occ].species === SPECIES_PRODUCER) {
+            targets.push(occ);
+          }
+        }
+        return targets;
+      }
+      function getEmptyInChebyshevRange(y, x, radius = TELEPORT_RADIUS) {
+        const spots = [];
+        for (let dy = -radius; dy <= radius; dy++) {
+          for (let dx = -radius; dx <= radius; dx++) {
+            if (dy === 0 && dx === 0) continue;
+            if (Math.max(Math.abs(dy), Math.abs(dx)) > radius) continue;
+            const ny = y + dy;
+            const nx = x + dx;
+            if (ny >= 0 && ny < HEIGHT && nx >= 0 && nx < WIDTH && grid[ny][nx] === -1) {
+              spots.push([ny, nx]);
+            }
+          }
+        }
+        return spots;
+      }
+
+      function moveOrganism(idx, ny, nx) {
+        const org = organisms[idx];
+        grid[org.y][org.x] = -1;
+        org.y = ny;
+        org.x = nx;
+        grid[ny][nx] = idx;
+        org.moved = true;
+      }
+
+      function spawnRandom(species) {
+        if (species === SPECIES_PRODUCER && countPopulation().producers >= MAX_PRODUCERS) {
+          showAlert(`生產者已達上限 ${MAX_PRODUCERS} 隻，無法再新增！`);
+          return false;
+        }
+        const empties = [];
+        for (let y = 0; y < HEIGHT; y++) {
+          for (let x = 0; x < WIDTH; x++) {
+            if (grid[y][x] === -1) {
+              empties.push([y, x]);
+            }
+          }
+        }
+        if (empties.length === 0) {
+          showAlert("地圖已滿（1920 格），無法再新增生物！");
+          return false;
+        }
+        showAlert("");
+        const [y, x] = empties[Math.floor(Math.random() * empties.length)];
+        createOrganism(species, y, x, true);
+        renderAll();
+        return true;
+      }
+
+      // ===== 初始化 =====
+      function initSimulation() {
+        const prodNum = parseInt(elInputProd.value, 10);
+        const consNum = parseInt(elInputCons.value, 10);
+
+        if (Number.isNaN(prodNum) || Number.isNaN(consNum) || prodNum < 0 || consNum < 0 || !Number.isInteger(prodNum) || !Number.isInteger(consNum)) {
+          showAlert("請輸入大於或等於 0 的有效整數。");
+          return false;
+        }
+        if (prodNum > MAX_PRODUCERS) {
+          showAlert(`生產者初始數量不可超過 ${MAX_PRODUCERS} 隻。`);
+          return false;
+        }
+        if (prodNum + consNum > MAX_CELLS) {
+          showAlert(`數量不合法！生產者 + 消費者 總數必須 <= ${MAX_CELLS}（目前為 ${prodNum + consNum}）。`);
+          return false;
+        }
+
+        showAlert("");
+        stopLoop();
+        clearGrid();
+        organisms = [];
+        consumerSpawnCount = 0;
+        tick = 0;
+        skill1Count = 0;
+        extraEatenCount = 0;
+        skill2Count = 0;
+        infectionTriggered = false;
+        totalInfected = 0;
+        berserkTriggered = false;
+        berserkTicksLeft = 0;
+        deathStruggleTriggered = false;
+        deathStruggleCount = 0;
+        deathStruggleLastTick = -Infinity;
+        deathStruggleEaten = 0;
+        deathStruggleCloned = 0;
+        gameOver = false;
+        winner = null;
+        elSettlementOverlay.classList.remove("show");
+        history = [];
+
+        // 洗牌產生不重複座標
+        const cells = new Array(MAX_CELLS);
+        for (let i = 0; i < MAX_CELLS; i++) cells[i] = i;
+        for (let i = MAX_CELLS - 1; i > 0; i--) {
+          const j = Math.floor(Math.random() * (i + 1));
+          const tmp = cells[i];
+          cells[i] = cells[j];
+          cells[j] = tmp;
+        }
+
+        let ptr = 0;
+        for (let i = 0; i < prodNum; i++, ptr++) {
+          const y = Math.floor(cells[ptr] / WIDTH);
+          const x = cells[ptr] % WIDTH;
+          createOrganism(SPECIES_PRODUCER, y, x, false);
+        }
+        for (let i = 0; i < consNum; i++, ptr++) {
+          const y = Math.floor(cells[ptr] / WIDTH);
+          const x = cells[ptr] % WIDTH;
+          createOrganism(SPECIES_CONSUMER, y, x, false);
+        }
+
+        recordHistory();
+        renderAll();
+        return true;
+      }
+
+      // ===== 單步更新（批次：先全部生產者，再全部消費者） =====
+      function stepSimulation() {
+        if (gameOver) return;
+        tick += 1;
+        for (let i = 0; i < organisms.length; i++) {
+          organisms[i].moved = false;
+        }
+
+        // 1. 先處理所有生產者
+        const prodSnapshot = organisms.length;
+        let producerCountDuringMovement = countPopulation().producers;
+        for (let i = 0; i < prodSnapshot; i++) {
+          const org = organisms[i];
+          if (!org.alive || org.species !== SPECIES_PRODUCER || org.moved) continue;
+
+          org.age += 1;
+          org.timer += 1;
+
+          const empties = getEmptyNeighbors(org.y, org.x);
+          if (empties.length > 0) {
+            const [ny, nx] = empties[Math.floor(Math.random() * empties.length)];
+            moveOrganism(i, ny, nx);
+
+            // 每經過 3 單位時間（第 4 單位時間）繁殖
+            if (org.timer >= REPRODUCE_TICKS && producerCountDuringMovement < MAX_PRODUCERS) {
+              const birthSpots = getEmptyNeighbors(org.y, org.x);
+              if (birthSpots.length > 0) {
+                const [by, bx] = birthSpots[Math.floor(Math.random() * birthSpots.length)];
+                createOrganism(SPECIES_PRODUCER, by, bx, true);
+                producerCountDuringMovement += 1;
+                org.timer = 0;
+              }
+            }
+          }
+          // 若 0~7 全滿，無法移動也無法繁殖
+        }
+
+        // 2. 再處理所有消費者
+        const isBerserkThisTick = berserkTicksLeft > 0;
+        const maxConsumerSteps = isBerserkThisTick ? 3 : 1;
+        const consSnapshot = organisms.length;
+        for (let i = 0; i < consSnapshot; i++) {
+          const org = organisms[i];
+          if (!org.alive || org.species !== SPECIES_CONSUMER || org.moved) continue;
+
+          org.age += 1;
+          org.timer += 1;
+          org.hp = Math.max(0, org.hp - 1); // 每個 tick 消耗 1 點生命值
+
+          let ate = false;
+          for (let s = 0; s < maxConsumerSteps; s++) {
+            if (!org.alive) break;
+
+            const adjProducers = getProducerNeighbors(org.y, org.x);
+            if (adjProducers.length > 0) {
+              const targetIdx = adjProducers[Math.floor(Math.random() * adjProducers.length)];
+              const target = organisms[targetIdx];
+              const ty = target.y;
+              const tx = target.x;
+
+              // 吃掉目標並移動到該格
+              target.alive = false;
+              grid[ty][tx] = -1;
+              moveOrganism(i, ty, tx);
+
+              org.timer = 0;
+              org.hp = Math.min(CONSUMER_MAX_HP, org.hp + 1); // 普通吞食恢復 1 HP
+              org.killCount += 1;
+              ate = true;
+
+              // 雙技能 2 選 1（每殺死 5 隻觸發一次）
+              if (org.killCount > 0 && org.killCount % 5 === 0) {
+                if (Math.random() < 0.5) {
+                  // 技能 1：連續吞併，從剛吞下的生產者位置向外延伸
+                  skill1Count += 1;
+                  let chainY = ty;
+                  let chainX = tx;
+                  while (true) {
+                    const bonusTargets = getProducerNeighbors(chainY, chainX);
+                    if (bonusTargets.length === 0) break;
+                    const bonusIdx = bonusTargets[Math.floor(Math.random() * bonusTargets.length)];
+                    const bonusOrg = organisms[bonusIdx];
+                    chainY = bonusOrg.y;
+                    chainX = bonusOrg.x;
+                    bonusOrg.alive = false;
+                    grid[bonusOrg.y][bonusOrg.x] = -1;
+                    extraEatenCount += 1;
+                    org.hp = Math.min(CONSUMER_MAX_HP, org.hp + 1); // 每額外吞併 1 隻恢復 1 HP
+                  }
+                } else {
+                  // 技能 2：範圍瞬移（嚴格限制 Chebyshev 距離 <= 6 且在 24x80 邊界內的隨機空格）
+                  skill2Count += 1;
+                  const teleportSpots = getEmptyInChebyshevRange(org.y, org.x, TELEPORT_RADIUS);
+                  if (teleportSpots.length > 0) {
+                    const [jy, jx] = teleportSpots[Math.floor(Math.random() * teleportSpots.length)];
+                    moveOrganism(i, jy, jx);
+                  }
+                }
+              }
+
+              // 吃掉後嘗試在 0~7 空格複製一隻消費者
+              const copySpots = getEmptyNeighbors(org.y, org.x);
+              if (copySpots.length > 0) {
+                const [cy, cx] = copySpots[Math.floor(Math.random() * copySpots.length)];
+                createOrganism(SPECIES_CONSUMER, cy, cx, true);
+              }
+            } else {
+              const empties = getEmptyNeighbors(org.y, org.x);
+              if (empties.length > 0) {
+                const [ny, nx] = empties[Math.floor(Math.random() * empties.length)];
+                moveOrganism(i, ny, nx);
+              } else {
+                break;
+              }
+            }
+          }
+
+          // 生命值歸零 -> 死亡
+          if (org.hp <= 0) {
+            grid[org.y][org.x] = -1;
+            org.alive = false;
+          }
+        }
+
+        // 3. 死亡掙扎：只要當前存活消費者低於 10 隻就立即觸發，次數無上限，不設冷卻時間。
+        //    每次觸發時，所有存活消費者一起隨機跳躍；全體合計最多吞併 3 隻生產者。
+        {
+          const survivors = [];
+          for (let i = 0; i < organisms.length; i++) {
+            if (organisms[i].alive && organisms[i].species === SPECIES_CONSUMER) survivors.push(i);
+          }
+          if (survivors.length > 0 && survivors.length < 10) {
+            deathStruggleTriggered = true;
+            deathStruggleCount += 1;
+            deathStruggleLastTick = tick;
+
+            // 第一階段：先讓所有存活消費者完成隨機跳躍，避免先後順序影響其他消費者的落點。
+            for (const idx of survivors) {
+              const org = organisms[idx];
+              grid[org.y][org.x] = -1;
+              const emptySpots = [];
+              for (let y = 0; y < HEIGHT; y++) {
+                for (let x = 0; x < WIDTH; x++) {
+                  if (grid[y][x] === -1) emptySpots.push([y, x]);
+                }
+              }
+              if (emptySpots.length > 0) {
+                const [jumpY, jumpX] = emptySpots[Math.floor(Math.random() * emptySpots.length)];
+                org.y = jumpY;
+                org.x = jumpX;
+              }
+              grid[org.y][org.x] = idx;
+              org.moved = true;
+            }
+
+            // 第二階段：依各自搜尋範圍尋找目標；本次觸發由全體消費者共用最多 3 隻的吞併額度。
+            let totalEatenThisStruggle = 0;
+            for (const idx of survivors) {
+              if (totalEatenThisStruggle >= 3) break;
+              const org = organisms[idx];
+              if (!org.alive) continue;
+              const targets = [];
+              // 一般消費者使用 5x5（半徑 2）；菁英消費者使用 9x9（半徑 4）。
+              const searchRadius = org.isElite ? 4 : 2;
+              for (let dy = -searchRadius; dy <= searchRadius; dy++) {
+                for (let dx = -searchRadius; dx <= searchRadius; dx++) {
+                  const ny = org.y + dy;
+                  const nx = org.x + dx;
+                  if (!inBounds(ny, nx)) continue;
+                  const targetIdx = grid[ny][nx];
+                  if (targetIdx !== -1 && organisms[targetIdx].alive && organisms[targetIdx].species === SPECIES_PRODUCER) {
+                    targets.push(targetIdx);
+                  }
+                }
+              }
+              // 隨機打亂目標，避免固定方向優先。
+              for (let i = targets.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [targets[i], targets[j]] = [targets[j], targets[i]];
+              }
+              const eatCount = Math.min(3 - totalEatenThisStruggle, targets.length);
+              for (let i = 0; i < eatCount; i++) {
+                const target = organisms[targets[i]];
+                if (!target.alive || target.species !== SPECIES_PRODUCER) continue;
+                const eatenY = target.y;
+                const eatenX = target.x;
+                target.alive = false;
+                grid[eatenY][eatenX] = -1;
+                org.hp = Math.min(CONSUMER_MAX_HP, org.hp + 1);
+                org.killCount += 1;
+                deathStruggleEaten += 1;
+                totalEatenThisStruggle += 1;
+
+                // 死亡掙扎吞併成功後，必定在被吞併者的位置複製一隻消費者（100% 機率）。
+                // 新個體依既有生成規則分配一般／菁英身分與初始 HP。
+                if (Math.random() < 1.00 && grid[eatenY][eatenX] === -1) {
+                  createOrganism(SPECIES_CONSUMER, eatenY, eatenX, true);
+                  deathStruggleCloned += 1;
+                }
+              }
+            }
+          }
+        }
+
+        // 壓縮陣列並重建 grid 索引
+        compactOrganisms();
+
+        // 更新狂暴模式倒數與觸發判斷
+        if (isBerserkThisTick) {
+          berserkTicksLeft = Math.max(0, berserkTicksLeft - 1);
+        }
+        const { producers: producerCountAfterTick, consumers: consumerCountAfterTick } = countPopulation();
+
+        // 生產者一次性感染技能：首次低於 10 隻時，隨機感染 10% 存活消費者
+        if (producerCountAfterTick > 0 && producerCountAfterTick < 10 && !infectionTriggered) {
+          infectionTriggered = true;
+          const aliveConsumers = [];
+          for (let i = 0; i < organisms.length; i++) {
+            if (organisms[i].alive && organisms[i].species === SPECIES_CONSUMER) {
+              aliveConsumers.push(i);
+            }
+          }
+          if (aliveConsumers.length > 0) {
+            const infectCount = Math.min(
+              Math.ceil(aliveConsumers.length * 0.1),
+              Math.max(0, MAX_PRODUCERS - producerCountAfterTick)
+            );
+            for (let i = aliveConsumers.length - 1; i > 0; i--) {
+              const j = Math.floor(Math.random() * (i + 1));
+              const tmp = aliveConsumers[i];
+              aliveConsumers[i] = aliveConsumers[j];
+              aliveConsumers[j] = tmp;
+            }
+            for (let i = 0; i < infectCount; i++) {
+              const targetIdx = aliveConsumers[i];
+              const targetOrg = organisms[targetIdx];
+              targetOrg.species = SPECIES_PRODUCER;
+              targetOrg.timer = 0;
+              targetOrg.age = 0;
+              targetOrg.killCount = 0;
+              targetOrg.hp = 0;
+              targetOrg.moved = true;
+              grid[targetOrg.y][targetOrg.x] = targetIdx;
+            }
+            totalInfected += infectCount;
+          }
+        }
+
+        if (!berserkTriggered && consumerCountAfterTick > 0 && consumerCountAfterTick < 15) {
+          berserkTriggered = true;
+          berserkTicksLeft = 10;
+        }
+
+        // 勝負判定：任一族群歸零即結束；若兩者同時歸零則平手。
+        const finalPopulation = countPopulation();
+        if (finalPopulation.producers === 0 || finalPopulation.consumers === 0) {
+          gameOver = true;
+          winner = finalPopulation.producers === 0 && finalPopulation.consumers === 0
+            ? "draw"
+            : (finalPopulation.producers === 0 ? "consumers" : "producers");
+          stopLoop();
+        }
+
+        recordHistory();
+        if (!batchTesting) renderAll();
+        if (gameOver && !batchTesting) showSettlement();
+      }
+
+      function showSettlement() {
+        const pop = countPopulation();
+        elSettlementWinner.textContent = winner === "consumers" ? "消費者獲勝！" : winner === "producers" ? "生產者獲勝！" : "雙方同時滅絕，平手！";
+        elSettlementStats.textContent = `最終 Tick：${tick}｜生產者：${pop.producers}｜消費者：${pop.consumers}`;
+        elSettlementOverlay.classList.add("show");
+      }
+
+      async function runBatchWinRateTest() {
+        if (batchTesting) return;
+        batchTesting = true;
+        stopLoop();
+        elBtnBatchTest.disabled = true;
+        const rounds = 100;
+        const maxTicks = 1200;
+        let producerWins = 0, consumerWins = 0, draws = 0, unfinished = 0;
+        let totalTicks = 0;
+        elBatchResult.textContent = `測試中：0 / ${rounds} 場…`;
+        for (let round = 1; round <= rounds; round++) {
+          elSettlementOverlay.classList.remove("show");
+          if (!initSimulation()) break;
+          let steps = 0;
+          while (!gameOver && steps < maxTicks) {
+            stepSimulation();
+            steps++;
+          }
+          totalTicks += tick;
+          if (!gameOver) unfinished++;
+          else if (winner === "producers") producerWins++;
+          else if (winner === "consumers") consumerWins++;
+          else draws++;
+          if (round % 5 === 0) {
+            elBatchResult.textContent = `測試中：${round} / ${rounds} 場…`;
+            await new Promise(resolve => setTimeout(resolve, 0));
+          }
+        }
+        const completed = producerWins + consumerWins + draws;
+        const pct = n => completed ? (n / completed * 100).toFixed(1) : "0.0";
+        elBatchResult.textContent = `勝率測試結果（${rounds} 場；每場最多 ${maxTicks} Tick）\n生產者勝：${producerWins} 場（${pct(producerWins)}%）\n消費者勝：${consumerWins} 場（${pct(consumerWins)}%）\n平手：${draws} 場（${pct(draws)}%）\n未結束：${unfinished} 場\n已結束場次平均 Tick：${completed ? (totalTicks / rounds).toFixed(1) : "—"}`;
+        batchTesting = false;
+        elBtnBatchTest.disabled = false;
+        if (!gameOver) initSimulation();
+        else if (winner) showSettlement();
+      }
+
+      function compactOrganisms() {
+        const nextList = [];
+        clearGrid();
+        for (let i = 0; i < organisms.length; i++) {
+          const org = organisms[i];
+          if (!org.alive) continue;
+          const newIdx = nextList.length;
+          nextList.push(org);
+          grid[org.y][org.x] = newIdx;
+        }
+        organisms = nextList;
+      }
+
+      function countPopulation() {
+        let producers = 0;
+        let consumers = 0;
+        for (let i = 0; i < organisms.length; i++) {
+          const org = organisms[i];
+          if (!org.alive) continue;
+          if (org.species === SPECIES_PRODUCER) producers += 1;
+          else consumers += 1;
+        }
+        return { producers, consumers };
+      }
+
+      function recordHistory() {
+        const { producers, consumers } = countPopulation();
+        history.push({ producers, consumers });
+        if (history.length > MAX_HISTORY) {
+          history.shift();
+        }
+      }
+
+      // ===== 渲染 =====
+      function renderGrid() {
+        let html = "";
+        for (let y = 0; y < HEIGHT; y++) {
+          let rowStr = "";
+          for (let x = 0; x < WIDTH; x++) {
+            const idx = grid[y][x];
+            if (idx === -1) {
+              rowStr += '<span class="c-empty">.</span>';
+              continue;
+            }
+            const org = organisms[idx];
+            if (org.species === SPECIES_PRODUCER) {
+              if (org.timer >= REPRODUCE_TICKS - 1) {
+                rowStr += '<span class="c-prod-ready">+</span>';
+              } else {
+                rowStr += '<span class="c-prod">*</span>';
+              }
+            } else {
+              if (org.isElite) {
+                rowStr += '<span class="c-cons-elite">E</span>';
+              } else if (org.killCount >= 5) {
+                rowStr += '<span class="c-cons-mega">M</span>';
+              } else if (org.age >= 6) {
+                rowStr += '<span class="c-cons-old">W</span>';
+              } else {
+                rowStr += '<span class="c-cons">C</span>';
+              }
+            }
+          }
+          html += rowStr + (y < HEIGHT - 1 ? "\n" : "");
+        }
+        elGrid.innerHTML = html;
+      }
+
+      function renderStats() {
+        const { producers, consumers } = countPopulation();
+        elStatTick.textContent = String(tick);
+        elStatProd.textContent = String(producers);
+        elStatCons.textContent = String(consumers);
+        elStatSkill1.textContent = String(skill1Count);
+        elStatExtraEaten.textContent = String(extraEatenCount);
+        elStatSkill2.textContent = String(skill2Count);
+
+        if (deathStruggleCount > 0) {
+          elDeathStruggleCard.classList.add("berserk-active");
+          elStatDeathStruggle.textContent = `${deathStruggleCount} 次（吞併 ${deathStruggleEaten} 隻／複製 ${deathStruggleCloned} 隻）`;
+          elStatDeathStruggle.style.color = "#c084fc";
+        } else {
+          elDeathStruggleCard.classList.remove("berserk-active");
+          elStatDeathStruggle.textContent = "等待消費者低於 10 隻";
+          elStatDeathStruggle.style.color = "#9ca3af";
+        }
+
+        elInfectionCard.classList.remove("infection-triggered");
+        if (infectionTriggered) {
+          elInfectionBanner.classList.add("active");
+          elInfectionBanner.textContent = `🦠 感染爆發！已轉化 ${totalInfected} 隻消費者為生產者`;
+          elInfectionCard.classList.add("infection-triggered");
+          elStatInfections.textContent = `已觸發 (轉換 ${totalInfected} 隻)`;
+          elStatInfections.style.color = "#a3e635";
+        } else {
+          elInfectionBanner.classList.remove("active");
+          elInfectionBanner.textContent = "";
+          elStatInfections.textContent = "未觸發";
+          elStatInfections.style.color = "#9ca3af";
+        }
+
+        elBerserkCard.classList.remove("berserk-active", "berserk-ended");
+        if (berserkTicksLeft > 0) {
+          elBerserkBanner.classList.add("active");
+          elBerserkBanner.textContent = `狂暴模式啟動中！消費者每 tick 移動步數提升至 3 步（剩餘 ${berserkTicksLeft} tick）`;
+          elBerserkCard.classList.add("berserk-active");
+          elStatBerserk.textContent = `狂暴中 (剩餘 ${berserkTicksLeft} tick)`;
+          elStatBerserk.style.color = "#f87171";
+        } else if (berserkTriggered) {
+          elBerserkBanner.classList.remove("active");
+          elBerserkCard.classList.add("berserk-ended");
+          elStatBerserk.textContent = "已結束";
+          elStatBerserk.style.color = "#9ca3af";
+        } else {
+          elBerserkBanner.classList.remove("active");
+          elStatBerserk.textContent = "未觸發";
+          elStatBerserk.style.color = "#9ca3af";
+        }
+
+        if (isRunning) {
+          elStatusDot.classList.remove("paused");
+          elStatusText.textContent = "執行中";
+        } else {
+          elStatusDot.classList.add("paused");
+          elStatusText.textContent = "已暫停";
+        }
+      }
+
+      function renderChart() {
+        const rect = elChart.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        const w = Math.max(200, Math.floor(rect.width));
+        const h = Math.max(120, Math.floor(rect.height));
+
+        elChart.width = w * dpr;
+        elChart.height = h * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        ctx.clearRect(0, 0, w, h);
+        const pad = 12;
+        const plotW = w - pad * 2;
+        const plotH = h - pad * 2;
+
+        // 水平輔助線
+        ctx.strokeStyle = "#1f2937";
+        ctx.lineWidth = 1;
+        for (let i = 0; i <= 3; i++) {
+          const gy = pad + (plotH * i) / 3;
+          ctx.beginPath();
+          ctx.moveTo(pad, gy);
+          ctx.lineTo(w - pad, gy);
+          ctx.stroke();
+        }
+
+        if (history.length < 2) return;
+
+        let maxVal = 10;
+        for (let i = 0; i < history.length; i++) {
+          if (history[i].producers > maxVal) maxVal = history[i].producers;
+          if (history[i].consumers > maxVal) maxVal = history[i].consumers;
+        }
+        maxVal = Math.ceil(maxVal * 1.1);
+
+        function drawSeries(key, color) {
+          ctx.strokeStyle = color;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          for (let i = 0; i < history.length; i++) {
+            const x = pad + (plotW * i) / (history.length - 1);
+            const y = pad + plotH - (history[i][key] / maxVal) * plotH;
+            if (i === 0) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+
+        drawSeries("producers", "#22c55e");
+        drawSeries("consumers", "#facc15");
+      }
+
+      function renderAll() {
+        renderGrid();
+        renderStats();
+        renderChart();
+      }
+
+      // ===== 迴圈控制 =====
+      function startLoop() {
+        if (isRunning) return;
+        isRunning = true;
+        timerId = window.setInterval(stepSimulation, stepIntervalMs);
+        renderStats();
+      }
+
+      function stopLoop() {
+        isRunning = false;
+        if (timerId !== null) {
+          window.clearInterval(timerId);
+          timerId = null;
+        }
+        renderStats();
+      }
+
+      function toggleLoop() {
+        if (isRunning) stopLoop();
+        else startLoop();
+      }
+
+      // ===== 事件綁定 =====
+      elBtnToggle.addEventListener("click", toggleLoop);
+      elBtnStep.addEventListener("click", () => {
+        if (isRunning) stopLoop();
+        stepSimulation();
+      });
+      elBtnReset.addEventListener("click", initSimulation);
+      elBtnAddProd.addEventListener("click", () => spawnRandom(SPECIES_PRODUCER));
+      elBtnAddCons.addEventListener("click", () => spawnRandom(SPECIES_CONSUMER));
+      elBtnBatchTest.addEventListener("click", runBatchWinRateTest);
+      elBtnSettlementReset.addEventListener("click", () => {
+        elSettlementOverlay.classList.remove("show");
+        initSimulation();
+      });
+
+      elSpeedSlider.addEventListener("input", () => {
+        stepIntervalMs = Number(elSpeedSlider.value);
+        elSpeedValue.textContent = `${stepIntervalMs} ms`;
+        if (isRunning) {
+          stopLoop();
+          startLoop();
+        }
+      });
+
+      document.addEventListener("keydown", (e) => {
+        const tag = e.target && e.target.tagName ? e.target.tagName.toLowerCase() : "";
+        if (tag === "input" || tag === "textarea") return;
+
+        const key = e.key.toLowerCase();
+        if (key === "p") {
+          toggleLoop();
+        } else if (key === "a") {
+          spawnRandom(SPECIES_PRODUCER);
+        } else if (key === "c") {
+          spawnRandom(SPECIES_CONSUMER);
+        }
+      });
+
+      window.addEventListener("resize", renderChart);
+
+      // ===== 啟動即初始化並繪製畫面 =====
+      initSimulation();
+    });
+  </script>
+</body>
+</html>
